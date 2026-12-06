@@ -656,3 +656,36 @@ h2 {
     flex-basis: 36px;
   }
 }
+.music-card {
+  position: relative;
+  padding: 15px;
+}
+
+.music-card .cover {
+  margin-bottom: 13px;
+}
+
+.music-play-button {
+  position: absolute;
+  right: 20px;
+  bottom: 48px;
+  width: 43px;
+  height: 43px;
+  border: none;
+  border-radius: 50%;
+  background: var(--green);
+  color: #000;
+  font-size: 17px;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: .2s;
+}
+
+.music-card:hover .music-play-button {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.music-card strong {
+  padding-right: 5px;
+}
