@@ -46,6 +46,16 @@ let shuffle = false;
 let toastTimer;
 
 const audio = document.getElementById("audio");
+async function testarConexao() {
+  try {
+    const resultado = await chamarSupabase("listar");
+    console.log("Conexão funcionando!", resultado);
+    showToast("Conectado à nuvem!");
+  } catch (erro) {
+    console.error("Erro na conexão:", erro);
+    showToast("Erro ao conectar à nuvem.");
+  }
+}
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -876,3 +886,4 @@ async function startApp() {
 }
 
 startApp();
+testarConexao();
