@@ -139,12 +139,14 @@ function renderAll() {
 
 function createTrackElement(song, index) {
   const row = document.createElement("div");
-  row.className = "track";
+  row.className = "track spotify-track";
 
+  // Capa
   const cover = document.createElement("div");
   cover.className = "track-cover";
   cover.textContent = "♫";
 
+  // Informações
   const info = document.createElement("div");
   info.className = "track-info";
 
@@ -156,24 +158,46 @@ function createTrackElement(song, index) {
 
   info.append(title, artist);
 
+  // Botão reproduzir
   const play = document.createElement("button");
+  play.className = "track-play";
   play.textContent = "▶";
   play.title = "Reproduzir";
-  play.addEventListener("click", () => playSong(song.id));
 
+  play.addEventListener("click", event => {
+    event.stopPropagation();
+    playSong(song.id);
+  });
+
+  // Favoritar
   const like = document.createElement("button");
+  like.className = "track-like";
   like.textContent = song.favorite ? "♥" : "♡";
-  like.className = song.favorite ? "liked" : "";
-
   like.title = "Favoritar";
-  like.addEventListener("click", () => toggleLike(song.id));
 
+  if (song.favorite) {
+    like.classList.add("liked");
+  }
+
+  like.addEventListener("click", event => {
+    event.stopPropagation();
+    toggleLike(song.id);
+  });
+
+  // Mais opções
   const more = document.createElement("button");
+  more.className = "track-more";
   more.textContent = "⋯";
   more.title = "Mais opções";
-  more.addEventListener("click", () => songOptions(song.id));
+
+  more.addEventListener("click", event => {
+    event.stopPropagation();
+    songOptions(song.id);
+  });
 
   row.append(cover, info, play, like, more);
+
+  row.addEventListener("click", () => playSong(song.id));
 
   return row;
 }
