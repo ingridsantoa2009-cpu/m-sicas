@@ -889,3 +889,173 @@ h2 {
     display: none;
   }
 }
+/* =========================================
+   MÚSICAS — VISUAL PADRONIZADO SPOTIFY
+   Início, pesquisa, favoritas e biblioteca
+========================================= */
+
+.track,
+.library-track {
+  display: grid !important;
+
+  grid-template-columns: 52px minmax(0, 1fr) 38px 35px 35px !important;
+
+  align-items: center !important;
+  gap: 12px !important;
+
+  width: 100% !important;
+  min-height: 74px !important;
+
+  padding: 9px 12px !important;
+  margin-bottom: 3px !important;
+
+  border-radius: 6px !important;
+  background: transparent !important;
+
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: background 0.2s ease;
+}
+
+.track:hover,
+.library-track:hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+}
+
+/* CAPA */
+
+.track-cover,
+.library-track-cover {
+  width: 52px !important;
+  height: 52px !important;
+
+  min-width: 52px !important;
+
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+
+  border-radius: 4px !important;
+
+  background: linear-gradient(135deg, #355b60, #202020) !important;
+  color: white !important;
+
+  font-size: 25px !important;
+}
+
+/* INFORMAÇÕES */
+
+.track-info,
+.library-track-info {
+  min-width: 0 !important;
+  overflow: hidden !important;
+
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+
+  gap: 5px !important;
+}
+
+.track-info strong,
+.library-track-info strong {
+  display: block !important;
+
+  color: #ffffff !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+.track-info span,
+.library-track-info span {
+  display: block !important;
+
+  color: #a7a7a7 !important;
+  font-size: 12px !important;
+
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+/* TODOS OS BOTÕES */
+
+.track button,
+.library-track button {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+
+  background: transparent !important;
+  color: #b3b3b3 !important;
+
+  cursor: pointer;
+  font-size: 19px !important;
+
+  padding: 0 !important;
+  min-width: 30px !important;
+  min-height: 30px !important;
+}
+
+.track button:hover,
+.library-track button:hover {
+  color: white !important;
+  background: transparent !important;
+}
+
+/* REPRODUZIR */
+
+.track-play,
+.library-track-play {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.track:hover .track-play,
+.library-track:hover .library-track-play {
+  opacity: 1;
+}
+
+/* FAVORITAS */
+
+.track-like.liked,
+.library-track-action.liked {
+  color: var(--green) !important;
+}
+
+/* CELULAR */
+
+@media (max-width: 600px) {
+  .track,
+  .library-track {
+    grid-template-columns: 45px minmax(0, 1fr) 32px 30px !important;
+    gap: 8px !important;
+    padding: 8px 5px !important;
+  }
+
+  .track-cover,
+  .library-track-cover {
+    width: 45px !important;
+    height: 45px !important;
+    min-width: 45px !important;
+    font-size: 21px !important;
+  }
+
+  .track-play,
+  .library-track-play {
+    opacity: 1;
+  }
+
+  .track-more,
+  .library-track-action:last-child {
+    display: none !important;
+  }
+}
