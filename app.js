@@ -1,14 +1,21 @@
+// =====================================================
+// MEU PLAYER — APP.JS
+// =====================================================
+
 const DB_NAME = "MeuPlayerDB";
 const DB_VERSION = 1;
 const STORE = "musicas";
 
-// =====================================
+// =====================================================
 // CONEXÃO COM SUPABASE
-// =====================================
+// =====================================================
 
 const SUPABASE_URL = "https://rzoxuftpnwtnroyiixrm.supabase.co";
 const SUPABASE_KEY = "sb_publishable_lc0o72V2xAEvNKhcO84QKw_EKoU7x7U";
 
+// Coloque aqui o MESMO código que já está configurado
+// no segredo PLAYER_ACCESS_CODE do Supabase.
+// Não é necessário alterar o segredo da Edge Function.
 const PLAYER_ACCESS_CODE = "ingridvitoriaalvesdossantos";
 
 async function chamarSupabase(acao, dados = {}) {
@@ -28,14 +35,26 @@ async function chamarSupabase(acao, dados = {}) {
     }
   );
 
-  const resultado = await resposta.json();
+  let resultado;
+
+  try {
+    resultado = await resposta.json();
+  } catch {
+    throw new Error("O servidor retornou uma resposta inválida.");
+  }
 
   if (!resposta.ok) {
-    throw new Error(resultado.erro || "Erro ao conectar ao servidor.");
+    throw new Error(
+      resultado.erro || `Erro do servidor (${resposta.status}).`
+    );
   }
 
   return resultado;
 }
+
+// =====================================================
+// VARIÁVEIS
+// =====================================================
 
 let db;
 let songs = [];
@@ -44,18 +63,235 @@ let currentPlaylist = null;
 let currentLibraryTab = "all";
 let shuffle = false;
 let toastTimer;
+let sincronizando = false;
 
 const audio = document.getElementById("audio");
-async function testarConexao() {
+
+// =====================================================
+// BANCO LOCAL — INDEXEDDB
+// =====================================================
+
+function openDatabase() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = event => {
+      const database = event.target.result;
+
+      if (!database.objectStoreNames.contains(STORE)) {
+        database.createObjectStore(STORE, {
+          keyPath: "id"
+        });
+      }
+    };
+
+    request.onsuccess = () => {
+      db = request.result;
+      resolve(db);
+    };
+
+    request.onerror = () => {
+      reject(request.error);
+    };
+  });
+}
+
+function saveSong(song) {
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE, "readwrite");
+
+    transaction.objectStore(STORE).put(song);
+
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+function deleteSong(id) {
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE, "readwrite");
+
+    transaction.objectStore(STORE).delete(id);
+
+    transaction.oncomplete = resolve;
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+function getAllSongs() {
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE, "readonly");
+    const request = transaction.objectStore(STORE).getAll();
+
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+// =====================================================
+// AVISOS
+// =====================================================
+
+function showToast(message) {
+  const toast = document.getElementById("toast");
+
+  toast.textContent = message;
+  toast.classList.add("show");
+
+  clearTimeout(toastTimer);
+
+  toastTimer = setTimeout(() => {
+    toast.classList.remove("show");
+  }, 3500);
+}
+
+// =====================================================
+// UTILITÁRIOS
+// =====================================================
+
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds)) return "0:00";
+
+  const minutes = Math.floor(seconds / 60);
+  const remaining = Math.floor(seconds % 60);
+
+  return `${minutes}:${String(remaining).padStart(2, "0")}`;
+}
+
+function cleanName(filename) {
+  return filename.replace(/\.[^/.]+$/, "");
+}
+
+function getExtension(filename) {
+  const match = filename.match(/\.([^.]+)$/);
+  return match ? match[1].toLowerCase() : "mp3";
+}
+
+function getFileType(type, extension) {
+  if (type) return type;
+
+  const types = {
+    mp3: "audio/mpeg",
+    m4a: "audio/mp4",
+    wav: "audio/wav",
+    ogg: "audio/ogg",
+    flac: "audio/flac",
+    aac: "audio/aac"
+  };
+
+  return types[extension] || "audio/mpeg";
+}
+
+// =====================================================
+// SINCRONIZAÇÃO COM A NUVEM
+// =====================================================
+
+async function sincronizarNuvem() {
+  if (sincronizando) return;
+
+  sincronizando = true;
+
   try {
     const resultado = await chamarSupabase("listar");
-    console.log("Conexão funcionando!", resultado);
-    showToast("Conectado à nuvem!");
+
+    const musicasNuvem = resultado.musicas || [];
+
+    let baixadas = 0;
+
+    for (const musica of musicasNuvem) {
+      try {
+        const locais = await getAllSongs();
+
+        const jaExiste = locais.some(song =>
+          song.cloudId === musica.id ||
+          song.remotePath === musica.caminho_arquivo
+        );
+
+        if (jaExiste) continue;
+
+        // Solicita endereço temporário para baixar
+        const download = await chamarSupabase("baixar", {
+          caminho_arquivo: musica.caminho_arquivo
+        });
+
+        if (!download.url) {
+          throw new Error("Endereço de download não recebido.");
+        }
+
+        const resposta = await fetch(download.url);
+
+        if (!resposta.ok) {
+          throw new Error(
+            `Falha ao baixar música (${resposta.status}).`
+          );
+        }
+
+        const blob = await resposta.blob();
+
+        const nomeArquivo =
+          musica.titulo || "Música";
+
+        const extensao = getExtension(
+          musica.caminho_arquivo
+        );
+
+        const tipo = getFileType(
+          musica.tipo_arquivo,
+          extensao
+        );
+
+        const arquivo = new File(
+          [blob],
+          `${nomeArquivo}.${extensao}`,
+          { type: tipo }
+        );
+
+        const song = {
+          id: crypto.randomUUID(),
+          title: musica.titulo || "Música sem título",
+          artist: musica.artista || "Artista desconhecido",
+          album: "Minha biblioteca",
+          file: arquivo,
+          favorite: Boolean(musica.favorita),
+          addedAt: musica.adicionada_em
+            ? new Date(musica.adicionada_em).getTime()
+            : Date.now(),
+          playlists: [],
+          remotePath: musica.caminho_arquivo,
+          cloudId: musica.id
+        };
+
+        await saveSong(song);
+
+        baixadas++;
+
+      } catch (erro) {
+        console.error(
+          "Não foi possível sincronizar esta música:",
+          musica.titulo,
+          erro
+        );
+      }
+    }
+
+    if (baixadas > 0) {
+      console.log(`${baixadas} música(s) baixada(s) da nuvem.`);
+    }
+
   } catch (erro) {
-    console.error("Erro na conexão:", erro);
-    showToast("Erro: " + erro.message);
+    console.error("Erro na sincronização:", erro);
+    showToast("Não foi possível sincronizar com a nuvem.");
+  } finally {
+    sincronizando = false;
   }
+
+  await refreshSongs();
 }
+
+// =====================================================
+// IMPORTAR MÚSICAS
+// =====================================================
 
 async function importFiles(fileList) {
   const files = Array.from(fileList).filter(file =>
@@ -68,11 +304,15 @@ async function importFiles(fileList) {
     return;
   }
 
-  let imported = 0;
-  let uploaded = 0;
-  let ultimoErroNuvem = "";
+  let importadas = 0;
+  let enviadas = 0;
+  let ultimoErro = "";
+
+  showToast("Adicionando músicas...");
 
   for (const file of files) {
+    const extensao = getExtension(file.name);
+
     const song = {
       id: crypto.randomUUID(),
       title: cleanName(file.name),
@@ -86,24 +326,41 @@ async function importFiles(fileList) {
       cloudId: null
     };
 
+    // Primeiro salva no aparelho.
+    // Assim, a música não é perdida se a nuvem falhar.
+    try {
+      await saveSong(song);
+      importadas++;
+    } catch (erro) {
+      console.error("Erro ao salvar localmente:", erro);
+      showToast("Não foi possível salvar uma música no aparelho.");
+      continue;
+    }
+
+    // Depois tenta enviar para a nuvem.
     try {
       const preparacao = await chamarSupabase("preparar-envio");
 
       if (!preparacao.url || !preparacao.caminho) {
-        throw new Error("Endereço de envio não recebido.");
+        throw new Error("O servidor não forneceu o endereço de envio.");
       }
+
+      const tipo = getFileType(file.type, extensao);
 
       const envio = await fetch(preparacao.url, {
         method: "PUT",
         headers: {
-          "Content-Type": file.type || "audio/mpeg"
+          "Content-Type": tipo
         },
         body: file
       });
 
       if (!envio.ok) {
         const detalhe = await envio.text();
-        throw new Error(`Storage ${envio.status}: ${detalhe}`);
+
+        throw new Error(
+          `Storage ${envio.status}: ${detalhe}`
+        );
       }
 
       const cadastro = await chamarSupabase("salvar-musica", {
@@ -111,63 +368,83 @@ async function importFiles(fileList) {
         artista: song.artist,
         caminho_arquivo: preparacao.caminho,
         tamanho_arquivo: file.size,
-        tipo_arquivo: file.type || "audio/mpeg"
+        tipo_arquivo: tipo
       });
 
       song.remotePath = preparacao.caminho;
       song.cloudId = cadastro.musica.id;
 
-      uploaded++;
-
-    } catch (error) {
-      console.error("Erro na nuvem:", error);
-      ultimoErroNuvem = error.message;
-    }
-
-    try {
       await saveSong(song);
-      imported++;
-    } catch (error) {
-      console.error("Erro ao salvar localmente:", error);
+
+      enviadas++;
+
+    } catch (erro) {
+      console.error("Erro ao enviar para a nuvem:", erro);
+      ultimoErro = erro.message;
     }
   }
 
   await refreshSongs();
 
-  if (uploaded === files.length) {
-    showToast(`${uploaded} música(s) enviada(s) para a nuvem!`);
+  if (enviadas === files.length) {
+    showToast(`${enviadas} música(s) sincronizada(s)!`);
+  } else if (enviadas > 0) {
+    showToast(
+      `${importadas} salva(s) no aparelho. ${enviadas} na nuvem.`
+    );
   } else {
     showToast(
-      `Erro na nuvem: ${ultimoErroNuvem.slice(0, 100)}`
+      `${importadas} salva(s) localmente. Falha na nuvem.`
     );
   }
 
-  console.log("Detalhe do erro:", ultimoErroNuvem);
+  if (ultimoErro) {
+    console.error("Detalhe da falha:", ultimoErro);
+  }
 }
+
+// =====================================================
+// ATUALIZAR BIBLIOTECA
+// =====================================================
 
 async function refreshSongs() {
   songs = await getAllSongs();
+
+  songs.sort((a, b) =>
+    (b.addedAt || 0) - (a.addedAt || 0)
+  );
+
   renderAll();
 }
+
+// =====================================================
+// RENDERIZAÇÃO GERAL
+// =====================================================
 
 function renderAll() {
   renderHome();
   renderLibrary();
   renderFavorites();
-  renderSearch(document.getElementById("searchInput").value);
+
+  const searchInput = document.getElementById("searchInput");
+
+  renderSearch(searchInput ? searchInput.value : "");
+
   renderPlaylist();
 }
+
+// =====================================================
+// ELEMENTO DE MÚSICA
+// =====================================================
 
 function createTrackElement(song, index) {
   const row = document.createElement("div");
   row.className = "track spotify-track";
 
-  // Capa
   const cover = document.createElement("div");
   cover.className = "track-cover";
   cover.textContent = "♫";
 
-  // Informações
   const info = document.createElement("div");
   info.className = "track-info";
 
@@ -175,11 +452,11 @@ function createTrackElement(song, index) {
   title.textContent = song.title;
 
   const artist = document.createElement("span");
-  artist.textContent = song.artist || "Artista desconhecido";
+  artist.textContent =
+    song.artist || "Artista desconhecido";
 
   info.append(title, artist);
 
-  // Botão reproduzir
   const play = document.createElement("button");
   play.className = "track-play";
   play.textContent = "▶";
@@ -190,22 +467,18 @@ function createTrackElement(song, index) {
     playSong(song.id);
   });
 
-  // Favoritar
   const like = document.createElement("button");
   like.className = "track-like";
   like.textContent = song.favorite ? "♥" : "♡";
   like.title = "Favoritar";
 
-  if (song.favorite) {
-    like.classList.add("liked");
-  }
+  if (song.favorite) like.classList.add("liked");
 
   like.addEventListener("click", event => {
     event.stopPropagation();
     toggleLike(song.id);
   });
 
-  // Mais opções
   const more = document.createElement("button");
   more.className = "track-more";
   more.textContent = "⋯";
@@ -223,9 +496,9 @@ function createTrackElement(song, index) {
   return row;
 }
 
-/* ==================================================
-   PÁGINA INICIAL — NOVA VERSÃO
-================================================== */
+// =====================================================
+// PÁGINA INICIAL
+// =====================================================
 
 function renderHome() {
   const quick = document.getElementById("quickGrid");
@@ -239,7 +512,6 @@ function renderHome() {
 
   empty.style.display = songs.length ? "none" : "block";
 
-  // Cards de todas as músicas e favoritas
   const collections = [
     {
       title: "Todas as músicas",
@@ -252,13 +524,15 @@ function renderHome() {
     },
     {
       title: "Músicas curtidas",
-      description: `${songs.filter(song => song.favorite).length} favoritas`,
+      description: `${
+        songs.filter(song => song.favorite).length
+      } favoritas`,
       icon: "♥",
       action: () => showPage("favoritesPage")
     }
   ];
 
-  collections.forEach((collection, index) => {
+  collections.forEach(collection => {
     const card = document.createElement("div");
     card.className = "card";
 
@@ -278,7 +552,6 @@ function renderHome() {
     mixes.appendChild(card);
   });
 
-  // Cada música em seu próprio quadrado
   songs.forEach(song => {
     const card = document.createElement("div");
     card.className = "card music-card";
@@ -291,7 +564,8 @@ function renderHome() {
     title.textContent = song.title;
 
     const artist = document.createElement("span");
-    artist.textContent = song.artist || "Artista desconhecido";
+    artist.textContent =
+      song.artist || "Artista desconhecido";
 
     const play = document.createElement("button");
     play.className = "music-play-button";
@@ -310,22 +584,23 @@ function renderHome() {
     quick.appendChild(card);
   });
 
-  // Mantém a seção de reprodução recente
-  songs.slice().reverse().slice(0, 8).forEach((song, index) => {
+  songs.slice(0, 8).forEach((song, index) => {
     recent.appendChild(createTrackElement(song, index));
   });
 }
+
+// =====================================================
+// BIBLIOTECA
+// =====================================================
 
 function createLibraryTrackElement(song) {
   const row = document.createElement("div");
   row.className = "library-track";
 
-  // Capa da música
   const cover = document.createElement("div");
   cover.className = "library-track-cover";
   cover.textContent = "♫";
 
-  // Informações da música
   const info = document.createElement("div");
   info.className = "library-track-info";
 
@@ -333,11 +608,11 @@ function createLibraryTrackElement(song) {
   title.textContent = song.title;
 
   const artist = document.createElement("span");
-  artist.textContent = song.artist || "Artista desconhecido";
+  artist.textContent =
+    song.artist || "Artista desconhecido";
 
   info.append(title, artist);
 
-  // Botão de reprodução
   const play = document.createElement("button");
   play.className = "library-track-play";
   play.textContent = "▶";
@@ -348,22 +623,18 @@ function createLibraryTrackElement(song) {
     playSong(song.id);
   });
 
-  // Favoritar
   const like = document.createElement("button");
   like.className = "library-track-action";
   like.textContent = song.favorite ? "♥" : "♡";
   like.title = "Favoritar";
 
-  if (song.favorite) {
-    like.classList.add("liked");
-  }
+  if (song.favorite) like.classList.add("liked");
 
   like.addEventListener("click", event => {
     event.stopPropagation();
     toggleLike(song.id);
   });
 
-  // Mais opções
   const more = document.createElement("button");
   more.className = "library-track-action";
   more.textContent = "⋯";
@@ -411,13 +682,18 @@ function renderLibrary() {
 
       const open = document.createElement("button");
       open.textContent = "›";
-      open.addEventListener("click", () => openPlaylist(playlist.id));
+
+      open.addEventListener("click", () =>
+        openPlaylist(playlist.id)
+      );
 
       row.append(cover, info, open);
       container.appendChild(row);
     });
 
-    empty.style.display = playlists.length ? "none" : "block";
+    empty.style.display =
+      playlists.length ? "none" : "block";
+
     return;
   }
 
@@ -428,11 +704,18 @@ function renderLibrary() {
   }
 
   filtered.forEach(song => {
-  container.appendChild(createLibraryTrackElement(song));
-});
+    container.appendChild(
+      createLibraryTrackElement(song)
+    );
+  });
 
-  empty.style.display = filtered.length ? "none" : "block";
+  empty.style.display =
+    filtered.length ? "none" : "block";
 }
+
+// =====================================================
+// FAVORITAS
+// =====================================================
 
 function renderFavorites() {
   const container = document.getElementById("favoriteList");
@@ -443,11 +726,18 @@ function renderFavorites() {
   const favorites = songs.filter(song => song.favorite);
 
   favorites.forEach((song, index) => {
-    container.appendChild(createTrackElement(song, index));
+    container.appendChild(
+      createTrackElement(song, index)
+    );
   });
 
-  empty.style.display = favorites.length ? "none" : "block";
+  empty.style.display =
+    favorites.length ? "none" : "block";
 }
+
+// =====================================================
+// PESQUISA
+// =====================================================
 
 function renderSearch(query = "") {
   const container = document.getElementById("searchResults");
@@ -458,17 +748,24 @@ function renderSearch(query = "") {
   const term = query.trim().toLowerCase();
 
   const results = songs.filter(song =>
-    song.title.toLowerCase().includes(term) ||
+    (song.title || "").toLowerCase().includes(term) ||
     (song.artist || "").toLowerCase().includes(term) ||
     (song.album || "").toLowerCase().includes(term)
   );
 
   results.forEach((song, index) => {
-    container.appendChild(createTrackElement(song, index));
+    container.appendChild(
+      createTrackElement(song, index)
+    );
   });
 
-  hint.style.display = results.length ? "none" : "block";
+  hint.style.display =
+    results.length ? "none" : "block";
 }
+
+// =====================================================
+// NAVEGAÇÃO
+// =====================================================
 
 function showPage(pageId) {
   document.querySelectorAll(".page").forEach(page => {
@@ -489,28 +786,37 @@ function showPage(pageId) {
   renderAll();
 }
 
+// =====================================================
+// REPRODUÇÃO
+// =====================================================
+
 async function playSong(id) {
   const song = songs.find(item => item.id === id);
 
-  if (!song) return;
+  if (!song || !song.file) {
+    showToast("Arquivo de música não encontrado neste aparelho.");
+    return;
+  }
 
   currentSong = song;
 
   if (audio.dataset.songId !== song.id) {
-    if (audio.src) URL.revokeObjectURL(audio.src);
+    if (audio.src && audio.src.startsWith("blob:")) {
+      URL.revokeObjectURL(audio.src);
+    }
 
     audio.src = URL.createObjectURL(song.file);
     audio.dataset.songId = song.id;
   }
 
-  document.getElementById("nowTitle").textContent = song.title;
+  document.getElementById("nowTitle").textContent =
+    song.title;
+
   document.getElementById("nowArtist").textContent =
     song.artist || "Artista desconhecido";
 
   document.getElementById("likeCurrent").textContent =
     song.favorite ? "♥" : "♡";
-
-  document.getElementById("playButton").textContent = "Ⅱ";
 
   try {
     await audio.play();
@@ -527,22 +833,23 @@ function togglePlay() {
     } else {
       showToast("Adicione músicas primeiro.");
     }
+
     return;
   }
 
   if (audio.paused) {
     audio.play();
-    document.getElementById("playButton").textContent = "Ⅱ";
   } else {
     audio.pause();
-    document.getElementById("playButton").textContent = "▶";
   }
 }
 
 function nextSong(direction = 1) {
   if (!songs.length) return;
 
-  let index = songs.findIndex(song => song.id === currentSong?.id);
+  let index = songs.findIndex(
+    song => song.id === currentSong?.id
+  );
 
   if (shuffle) {
     index = Math.floor(Math.random() * songs.length);
@@ -552,6 +859,10 @@ function nextSong(direction = 1) {
 
   playSong(songs[index].id);
 }
+
+// =====================================================
+// FAVORITAR
+// =====================================================
 
 async function toggleLike(id) {
   const song = songs.find(item => item.id === id);
@@ -569,16 +880,25 @@ async function toggleLike(id) {
   }
 }
 
+// =====================================================
+// PLAYLISTS
+// =====================================================
+
 function getPlaylists() {
   try {
-    return JSON.parse(localStorage.getItem("playlists") || "[]");
+    return JSON.parse(
+      localStorage.getItem("playlists") || "[]"
+    );
   } catch {
     return [];
   }
 }
 
 function savePlaylists(playlists) {
-  localStorage.setItem("playlists", JSON.stringify(playlists));
+  localStorage.setItem(
+    "playlists",
+    JSON.stringify(playlists)
+  );
 }
 
 function createPlaylist() {
@@ -617,7 +937,8 @@ function renderPlaylist() {
 
   if (!playlist) return;
 
-  document.getElementById("playlistTitle").textContent = playlist.name;
+  document.getElementById("playlistTitle").textContent =
+    playlist.name;
 
   const container = document.getElementById("playlistTracks");
   const empty = document.getElementById("playlistEmpty");
@@ -636,10 +957,16 @@ function renderPlaylist() {
     remove.title = "Remover da playlist";
 
     remove.addEventListener("click", () => {
-      playlist.songIds = playlist.songIds.filter(id => id !== song.id);
-      savePlaylists(getPlaylists().map(item =>
-        item.id === playlist.id ? playlist : item
-      ));
+      playlist.songIds = playlist.songIds.filter(
+        id => id !== song.id
+      );
+
+      savePlaylists(
+        getPlaylists().map(item =>
+          item.id === playlist.id ? playlist : item
+        )
+      );
+
       renderPlaylist();
     });
 
@@ -647,11 +974,13 @@ function renderPlaylist() {
     container.appendChild(row);
   });
 
-  empty.style.display = playlistSongs.length ? "none" : "block";
+  empty.style.display =
+    playlistSongs.length ? "none" : "block";
 }
 
 function songOptions(id) {
   const song = songs.find(item => item.id === id);
+
   if (!song) return;
 
   const playlists = getPlaylists();
@@ -679,6 +1008,7 @@ function songOptions(id) {
   }
 
   savePlaylists(playlists);
+
   showToast("Música adicionada à playlist!");
 }
 
@@ -686,17 +1016,23 @@ async function renameCurrentPlaylist() {
   if (!currentPlaylist) return;
 
   const playlists = getPlaylists();
-  const playlist = playlists.find(item => item.id === currentPlaylist);
+
+  const playlist = playlists.find(
+    item => item.id === currentPlaylist
+  );
 
   if (!playlist) return;
 
-  const name = prompt("Novo nome da playlist:", playlist.name);
+  const name = prompt(
+    "Novo nome da playlist:",
+    playlist.name
+  );
 
   if (!name || !name.trim()) return;
 
   playlist.name = name.trim();
-  savePlaylists(playlists);
 
+  savePlaylists(playlists);
   renderPlaylist();
 }
 
@@ -705,19 +1041,29 @@ function deleteCurrentPlaylist() {
 
   if (!confirm("Deseja excluir esta playlist?")) return;
 
-  const playlists = getPlaylists().filter(item =>
-    item.id !== currentPlaylist
+  const playlists = getPlaylists().filter(
+    item => item.id !== currentPlaylist
   );
 
   savePlaylists(playlists);
+
   currentPlaylist = null;
 
   showPage("libraryPage");
+
   showToast("Playlist excluída.");
 }
 
+// =====================================================
+// EVENTOS DOS INPUTS
+// =====================================================
+
 function addInputListener(id) {
-  document.getElementById(id).addEventListener("change", async event => {
+  const input = document.getElementById(id);
+
+  if (!input) return;
+
+  input.addEventListener("change", async event => {
     await importFiles(event.target.files);
     event.target.value = "";
   });
@@ -727,13 +1073,25 @@ addInputListener("fileInput");
 addInputListener("emptyFileInput");
 addInputListener("libraryFileInput");
 
+// =====================================================
+// EVENTOS DA NAVEGAÇÃO
+// =====================================================
+
 document.querySelectorAll(".nav-item[data-page]").forEach(button => {
-  button.addEventListener("click", () => showPage(button.dataset.page));
+  button.addEventListener("click", () => {
+    showPage(button.dataset.page);
+  });
 });
 
 document.querySelectorAll("[data-page]:not(.nav-item)").forEach(button => {
-  button.addEventListener("click", () => showPage(button.dataset.page));
+  button.addEventListener("click", () => {
+    showPage(button.dataset.page);
+  });
 });
+
+// =====================================================
+// ABAS DA BIBLIOTECA
+// =====================================================
 
 document.querySelectorAll("[data-library]").forEach(button => {
   button.addEventListener("click", () => {
@@ -747,11 +1105,15 @@ document.querySelectorAll("[data-library]").forEach(button => {
   });
 });
 
+// =====================================================
+// FILTROS
+// =====================================================
+
 document.querySelectorAll(".chip").forEach(button => {
   button.addEventListener("click", () => {
-    document.querySelectorAll(".chip").forEach(chip =>
-      chip.classList.remove("active")
-    );
+    document.querySelectorAll(".chip").forEach(chip => {
+      chip.classList.remove("active");
+    });
 
     button.classList.add("active");
 
@@ -759,7 +1121,7 @@ document.querySelectorAll(".chip").forEach(button => {
 
     if (filter === "favorites") {
       showPage("favoritesPage");
-    } else if (filter === "music") {
+    } else if (filter === "music" || filter === "downloaded") {
       currentLibraryTab = "songs";
       showPage("libraryPage");
     } else {
@@ -768,37 +1130,91 @@ document.querySelectorAll(".chip").forEach(button => {
   });
 });
 
-document.getElementById("createPlaylist").addEventListener("click", createPlaylist);
+// =====================================================
+// PLAYLISTS — BOTÕES
+// =====================================================
 
-document.getElementById("searchInput").addEventListener("input", event => {
-  renderSearch(event.target.value);
-});
+document.getElementById("createPlaylist")
+  .addEventListener("click", createPlaylist);
 
-document.getElementById("playButton").addEventListener("click", togglePlay);
+document.getElementById("playlistPlay")
+  .addEventListener("click", () => {
+    const playlist = getPlaylists().find(
+      item => item.id === currentPlaylist
+    );
 
-document.getElementById("nextButton").addEventListener("click", () => nextSong(1));
-document.getElementById("prevButton").addEventListener("click", () => nextSong(-1));
+    if (!playlist) return;
 
-document.getElementById("likeCurrent").addEventListener("click", () => {
-  if (currentSong) toggleLike(currentSong.id);
-});
+    const firstSong = songs.find(song =>
+      playlist.songIds.includes(song.id)
+    );
 
-document.getElementById("shuffleButton").addEventListener("click", () => {
-  shuffle = !shuffle;
-  document.getElementById("shuffleButton").style.color =
-    shuffle ? "var(--green)" : "";
-  showToast(shuffle ? "Modo aleatório ativado." : "Modo aleatório desativado.");
-});
+    if (firstSong) playSong(firstSong.id);
+  });
 
-document.getElementById("volume").addEventListener("input", event => {
-  audio.volume = Number(event.target.value);
-});
+document.getElementById("renamePlaylist")
+  .addEventListener("click", renameCurrentPlaylist);
 
-document.getElementById("seek").addEventListener("input", event => {
-  if (audio.duration) {
-    audio.currentTime = (Number(event.target.value) / 1000) * audio.duration;
-  }
-});
+document.getElementById("deletePlaylist")
+  .addEventListener("click", deleteCurrentPlaylist);
+
+// =====================================================
+// PESQUISA
+// =====================================================
+
+document.getElementById("searchInput")
+  .addEventListener("input", event => {
+    renderSearch(event.target.value);
+  });
+
+// =====================================================
+// CONTROLES DO PLAYER
+// =====================================================
+
+document.getElementById("playButton")
+  .addEventListener("click", togglePlay);
+
+document.getElementById("nextButton")
+  .addEventListener("click", () => nextSong(1));
+
+document.getElementById("prevButton")
+  .addEventListener("click", () => nextSong(-1));
+
+document.getElementById("likeCurrent")
+  .addEventListener("click", () => {
+    if (currentSong) toggleLike(currentSong.id);
+  });
+
+document.getElementById("shuffleButton")
+  .addEventListener("click", () => {
+    shuffle = !shuffle;
+
+    document.getElementById("shuffleButton").style.color =
+      shuffle ? "var(--green)" : "";
+
+    showToast(
+      shuffle
+        ? "Modo aleatório ativado."
+        : "Modo aleatório desativado."
+    );
+  });
+
+document.getElementById("volume")
+  .addEventListener("input", event => {
+    audio.volume = Number(event.target.value);
+  });
+
+document.getElementById("seek")
+  .addEventListener("input", event => {
+    if (audio.duration) {
+      audio.currentTime =
+        (Number(event.target.value) / 1000) * audio.duration;
+    }
+  });
+
+// =====================================================
+// ATUALIZAÇÃO DO TEMPO
+// =====================================================
 
 audio.addEventListener("timeupdate", () => {
   const elapsed = document.getElementById("elapsed");
@@ -827,39 +1243,37 @@ audio.addEventListener("pause", () => {
   document.getElementById("playButton").textContent = "▶";
 });
 
-document.getElementById("playlistPlay").addEventListener("click", () => {
-  const playlist = getPlaylists().find(item =>
-    item.id === currentPlaylist
-  );
-
-  if (!playlist) return;
-
-  const firstSong = songs.find(song =>
-    playlist.songIds.includes(song.id)
-  );
-
-  if (firstSong) playSong(firstSong.id);
-});
-
-document.getElementById("renamePlaylist").addEventListener("click", renameCurrentPlaylist);
-document.getElementById("deletePlaylist").addEventListener("click", deleteCurrentPlaylist);
+// =====================================================
+// INICIALIZAÇÃO
+// =====================================================
 
 async function startApp() {
   try {
-    db = await openDatabase();
+    await openDatabase();
+
+    // Mostra primeiro o que já está salvo no aparelho.
     await refreshSongs();
+
+    audio.volume = 0.8;
+
+    // Depois sincroniza com a nuvem.
+    await sincronizarNuvem();
+
   } catch (error) {
-    console.error(error);
+    console.error("Erro ao iniciar o aplicativo:", error);
+
     showToast("Erro ao abrir sua biblioteca.");
   }
 
-  audio.volume = 0.8;
-
-  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  if (
+    "serviceWorker" in navigator &&
+    location.protocol !== "file:"
+  ) {
     navigator.serviceWorker.register("./service-worker.js")
-      .catch(error => console.error("Service Worker:", error));
+      .catch(error => {
+        console.error("Erro no Service Worker:", error);
+      });
   }
 }
 
 startApp();
-testarConexao();
