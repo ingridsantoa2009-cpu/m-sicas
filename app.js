@@ -143,6 +143,86 @@ async function importFiles(fileList) {
 
   let imported = 0;
   let uploaded = 0;
+  let ultimoErroNuvem = "";
+
+  for (const file of files) {
+    const song = {
+      id: crypto.randomUUID(),
+      title: cleanName(file.name),
+      artist: "Artista desconhecido",
+      album: "Minha biblioteca",
+      file,
+      favorite: false,
+      addedAt: Date.now(),
+      playlists: [],
+      remotePath: null,
+      cloudId: null
+    };
+
+    try {
+      const preparacao = await chamarSupabase("preparar-envio");
+
+      if (!preparacao.url || !preparacao.caminho) {
+        throw new Error("O servidor não forneceu o endereço de envio.");
+      }
+
+      const envio = await fetch(preparacao.url, {
+        method: "PUT",
+        headers: {
+          "Content-Type": file.type || "audio/mpeg"
+        },
+        body: file
+      });
+
+      if (!envio.ok) {
+        const detalhe = await envio.text();
+        throw new Error(
+          `Storage (${envio.status}): ${detalhe || "Falha no envio."}`
+        );
+      }
+
+      const cadastro = await chamarSupabase("salvar-musica", {
+        titulo: song.title,
+        artista: song.artist,
+        caminho_arquivo: preparacao.caminho,
+        tamanho_arquivo: file.size,
+        tipo_arquivo: file.type || "audio/mpeg"
+      });
+
+      song.remotePath = preparacao.caminho;
+      song.cloudId = cadastro.musica.id;
+
+      uploaded++;
+
+    } catch (error) {
+      console.error("Erro detalhado na nuvem:", error);
+      ultimoErroNuvem = error.message;
+    }
+
+    try {
+      await saveSong(song);
+      imported++;
+    } catch (error) {
+      console.error("Erro ao salvar localmente:", error);
+      showToast("Não foi possível guardar a música.");
+    }
+  }
+
+  await refreshSongs();
+
+  if (uploaded === files.length) {
+    showToast(`${uploaded} música(s) enviada(s) para a nuvem!`);
+  } else {
+    showToast(
+      `Erro na nuvem: ${ultimoErroNuvem.slice(0, 100)}`
+    );
+  }
+
+  console.log("DETALHE DO ERRO NA NUVEM:", ultimoErroNuvem);
+}
+
+  let imported = 0;
+  let uploaded = 0;
   let cloudErrors = 0;
 
   for (const file of files) {
