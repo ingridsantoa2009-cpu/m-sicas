@@ -689,3 +689,59 @@ h2 {
 .music-card strong {
   padding-right: 5px;
 }
+/* MÚSICAS DA TELA INICIAL EM QUADRADOS */
+
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 18px;
+}
+
+.quick-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  background: var(--panel);
+  padding: 15px;
+  border-radius: 8px;
+  min-height: auto;
+  gap: 12px;
+  cursor: pointer;
+  transition: background .2s;
+}
+
+.quick-item:hover {
+  background: var(--panel2);
+}
+
+.quick-cover {
+  width: 100%;
+  aspect-ratio: 1;
+  height: auto;
+  flex-shrink: 0;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #355b60, #202020);
+  display: grid;
+  place-items: center;
+  font-size: 55px;
+  color: white;
+}
+
+.quick-item strong {
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .quick-item {
+    padding: 11px;
+  }
+}
