@@ -271,6 +271,71 @@ function renderHome() {
   });
 }
 
+function createLibraryTrackElement(song) {
+  const row = document.createElement("div");
+  row.className = "library-track";
+
+  // Capa da música
+  const cover = document.createElement("div");
+  cover.className = "library-track-cover";
+  cover.textContent = "♫";
+
+  // Informações da música
+  const info = document.createElement("div");
+  info.className = "library-track-info";
+
+  const title = document.createElement("strong");
+  title.textContent = song.title;
+
+  const artist = document.createElement("span");
+  artist.textContent = song.artist || "Artista desconhecido";
+
+  info.append(title, artist);
+
+  // Botão de reprodução
+  const play = document.createElement("button");
+  play.className = "library-track-play";
+  play.textContent = "▶";
+  play.title = "Reproduzir";
+
+  play.addEventListener("click", event => {
+    event.stopPropagation();
+    playSong(song.id);
+  });
+
+  // Favoritar
+  const like = document.createElement("button");
+  like.className = "library-track-action";
+  like.textContent = song.favorite ? "♥" : "♡";
+  like.title = "Favoritar";
+
+  if (song.favorite) {
+    like.classList.add("liked");
+  }
+
+  like.addEventListener("click", event => {
+    event.stopPropagation();
+    toggleLike(song.id);
+  });
+
+  // Mais opções
+  const more = document.createElement("button");
+  more.className = "library-track-action";
+  more.textContent = "⋯";
+  more.title = "Mais opções";
+
+  more.addEventListener("click", event => {
+    event.stopPropagation();
+    songOptions(song.id);
+  });
+
+  row.append(cover, info, play, like, more);
+
+  row.addEventListener("click", () => playSong(song.id));
+
+  return row;
+}
+
 function renderLibrary() {
   const container = document.getElementById("libraryContent");
   const empty = document.getElementById("libraryEmpty");
@@ -317,9 +382,9 @@ function renderLibrary() {
     filtered = songs.filter(song => song.favorite);
   }
 
-  filtered.forEach((song, index) => {
-    container.appendChild(createTrackElement(song, index));
-  });
+  filtered.forEach(song => {
+  container.appendChild(createLibraryTrackElement(song));
+});
 
   empty.style.display = filtered.length ? "none" : "block";
 }
