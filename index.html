@@ -157,5 +157,23 @@
   <div id="toast" class="toast" role="status"></div>
 
   <script src="app.js"></script>
+
+  <!-- ATIVAÇÃO DO MODO OFFLINE -->
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", async () => {
+        try {
+          const registro = await navigator.serviceWorker.register(
+            "./service-worker.js"
+          );
+
+          console.log("Player offline registrado:", registro.scope);
+        } catch (erro) {
+          console.error("Erro ao ativar modo offline:", erro);
+        }
+      });
+    }
+  </script>
+
 </body>
 </html>
