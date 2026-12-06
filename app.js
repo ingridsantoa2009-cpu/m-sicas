@@ -178,6 +178,10 @@ function createTrackElement(song, index) {
   return row;
 }
 
+/* ==================================================
+   PÁGINA INICIAL — NOVA VERSÃO
+================================================== */
+
 function renderHome() {
   const quick = document.getElementById("quickGrid");
   const mixes = document.getElementById("mixCards");
@@ -190,32 +194,21 @@ function renderHome() {
 
   empty.style.display = songs.length ? "none" : "block";
 
-  songs.slice(0, 6).forEach(song => {
-    const item = document.createElement("div");
-    item.className = "quick-item";
-
-    const cover = document.createElement("div");
-    cover.className = "quick-cover";
-    cover.textContent = "♫";
-
-    const name = document.createElement("strong");
-    name.textContent = song.title;
-
-    item.append(cover, name);
-    item.addEventListener("click", () => playSong(song.id));
-
-    quick.appendChild(item);
-  });
-
+  // Cards de todas as músicas e favoritas
   const collections = [
     {
       title: "Todas as músicas",
       description: `${songs.length} músicas`,
-      action: () => showPage("libraryPage")
+      icon: "♫",
+      action: () => {
+        currentLibraryTab = "songs";
+        showPage("libraryPage");
+      }
     },
     {
       title: "Músicas curtidas",
-      description: "Sua seleção favorita",
+      description: `${songs.filter(song => song.favorite).length} favoritas`,
+      icon: "♥",
       action: () => showPage("favoritesPage")
     }
   ];
@@ -226,7 +219,7 @@ function renderHome() {
 
     const cover = document.createElement("div");
     cover.className = "cover";
-    cover.textContent = index === 0 ? "♫" : "♥";
+    cover.textContent = collection.icon;
 
     const title = document.createElement("strong");
     title.textContent = collection.title;
@@ -240,6 +233,39 @@ function renderHome() {
     mixes.appendChild(card);
   });
 
+  // Cada música em seu próprio quadrado
+  songs.forEach(song => {
+    const card = document.createElement("div");
+    card.className = "card music-card";
+
+    const cover = document.createElement("div");
+    cover.className = "cover";
+    cover.textContent = "♫";
+
+    const title = document.createElement("strong");
+    title.textContent = song.title;
+
+    const artist = document.createElement("span");
+    artist.textContent = song.artist || "Artista desconhecido";
+
+    const play = document.createElement("button");
+    play.className = "music-play-button";
+    play.textContent = "▶";
+    play.title = "Reproduzir";
+
+    play.addEventListener("click", event => {
+      event.stopPropagation();
+      playSong(song.id);
+    });
+
+    card.append(cover, title, artist, play);
+
+    card.addEventListener("click", () => playSong(song.id));
+
+    quick.appendChild(card);
+  });
+
+  // Mantém a seção de reprodução recente
   songs.slice().reverse().slice(0, 8).forEach((song, index) => {
     recent.appendChild(createTrackElement(song, index));
   });
