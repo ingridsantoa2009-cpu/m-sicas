@@ -2,6 +2,41 @@ const DB_NAME = "MeuPlayerDB";
 const DB_VERSION = 1;
 const STORE = "musicas";
 
+// =====================================
+// CONEXÃO COM SUPABASE
+// =====================================
+
+const SUPABASE_URL = "https://rzoxuftpnwtnroyiixrm.supabase.co/rest/v1/";
+const SUPABASE_KEY = "sb_publishable_lc0o72V2xAEvNKhcO84QKw_EKoU7x7U";
+
+const PLAYER_ACCESS_CODE = "ingridvitoriaalvesdossantos";
+
+async function chamarSupabase(acao, dados = {}) {
+  const resposta = await fetch(
+    `${SUPABASE_URL}/functions/v1/acesso-player`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_KEY
+      },
+      body: JSON.stringify({
+        codigo: PLAYER_ACCESS_CODE,
+        acao,
+        dados
+      })
+    }
+  );
+
+  const resultado = await resposta.json();
+
+  if (!resposta.ok) {
+    throw new Error(resultado.erro || "Erro ao conectar ao servidor.");
+  }
+
+  return resultado;
+}
+
 let db;
 let songs = [];
 let currentSong = null;
