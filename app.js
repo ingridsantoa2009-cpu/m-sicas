@@ -52,9 +52,9 @@ async function testarConexao() {
     console.log("Conexão funcionando!", resultado);
     showToast("Conectado à nuvem!");
   } catch (erro) {
-    console.error("Erro na conexão:", erro);
-    showToast("Erro ao conectar à nuvem.");
-  }
+  console.error("Erro na conexão:", erro);
+  showToast("Erro ao conectar à nuvem.");
+  showToast(erro.message);
 }
 
 function openDatabase() {
