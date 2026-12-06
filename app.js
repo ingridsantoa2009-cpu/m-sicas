@@ -52,82 +52,9 @@ async function testarConexao() {
     console.log("Conexão funcionando!", resultado);
     showToast("Conectado à nuvem!");
   } catch (erro) {
-  console.error("Erro na conexão:", erro);
-  showToast("Erro ao conectar à nuvem.");
-  showToast(erro.message);
-}
-
-function openDatabase() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-    request.onupgradeneeded = event => {
-      const database = event.target.result;
-
-      if (!database.objectStoreNames.contains(STORE)) {
-        database.createObjectStore(STORE, { keyPath: "id" });
-      }
-    };
-
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function saveSong(song) {
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE, "readwrite");
-    transaction.objectStore(STORE).put(song);
-
-    transaction.oncomplete = resolve;
-    transaction.onerror = () => reject(transaction.error);
-  });
-}
-
-function deleteSong(id) {
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE, "readwrite");
-    transaction.objectStore(STORE).delete(id);
-
-    transaction.oncomplete = resolve;
-    transaction.onerror = () => reject(transaction.error);
-  });
-}
-
-function getAllSongs() {
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE, "readonly");
-    const request = transaction.objectStore(STORE).getAll();
-
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function showToast(message) {
-  const toast = document.getElementById("toast");
-
-  toast.textContent = message;
-  toast.classList.add("show");
-
-  clearTimeout(toastTimer);
-
-  toastTimer = setTimeout(() => {
-    toast.classList.remove("show");
-  }, 2500);
-}
-
-function formatTime(seconds) {
-  if (!Number.isFinite(seconds)) return "0:00";
-
-  const minutes = Math.floor(seconds / 60);
-  const remaining = Math.floor(seconds % 60);
-
-  return `${minutes}:${String(remaining).padStart(2, "0")}`;
-}
-
-function cleanName(filename) {
-  return filename.replace(/\.[^/.]+$/, "");
+    console.error("Erro na conexão:", erro);
+    showToast("Erro: " + erro.message);
+  }
 }
 
 async function importFiles(fileList) {
@@ -163,7 +90,7 @@ async function importFiles(fileList) {
       const preparacao = await chamarSupabase("preparar-envio");
 
       if (!preparacao.url || !preparacao.caminho) {
-        throw new Error("O servidor não forneceu o endereço de envio.");
+        throw new Error("Endereço de envio não recebido.");
       }
 
       const envio = await fetch(preparacao.url, {
@@ -176,9 +103,7 @@ async function importFiles(fileList) {
 
       if (!envio.ok) {
         const detalhe = await envio.text();
-        throw new Error(
-          `Storage (${envio.status}): ${detalhe || "Falha no envio."}`
-        );
+        throw new Error(`Storage ${envio.status}: ${detalhe}`);
       }
 
       const cadastro = await chamarSupabase("salvar-musica", {
@@ -195,7 +120,7 @@ async function importFiles(fileList) {
       uploaded++;
 
     } catch (error) {
-      console.error("Erro detalhado na nuvem:", error);
+      console.error("Erro na nuvem:", error);
       ultimoErroNuvem = error.message;
     }
 
@@ -204,7 +129,6 @@ async function importFiles(fileList) {
       imported++;
     } catch (error) {
       console.error("Erro ao salvar localmente:", error);
-      showToast("Não foi possível guardar a música.");
     }
   }
 
@@ -218,86 +142,7 @@ async function importFiles(fileList) {
     );
   }
 
-  console.log("DETALHE DO ERRO NA NUVEM:", ultimoErroNuvem);
-}
-
-  let imported = 0;
-  let uploaded = 0;
-  let cloudErrors = 0;
-
-  for (const file of files) {
-    const song = {
-      id: crypto.randomUUID(),
-      title: cleanName(file.name),
-      artist: "Artista desconhecido",
-      album: "Minha biblioteca",
-      file,
-      favorite: false,
-      addedAt: Date.now(),
-      playlists: [],
-      remotePath: null,
-      cloudId: null
-    };
-
-    // Tenta enviar a música para a nuvem
-    try {
-      const preparacao = await chamarSupabase("preparar-envio");
-
-      const uploadUrl = new URL(
-        preparacao.url,
-        SUPABASE_URL
-      ).toString();
-
-      const envio = await fetch(uploadUrl, {
-        method: "PUT",
-        headers: {
-          "Content-Type": file.type || "audio/mpeg",
-          "x-upsert": "false"
-        },
-        body: file
-      });
-
-      if (!envio.ok) {
-        throw new Error("Falha ao enviar o arquivo.");
-      }
-
-      const cadastro = await chamarSupabase("salvar-musica", {
-        titulo: song.title,
-        artista: song.artist,
-        caminho_arquivo: preparacao.caminho,
-        tamanho_arquivo: file.size,
-        tipo_arquivo: file.type || "audio/mpeg"
-      });
-
-      song.remotePath = preparacao.caminho;
-      song.cloudId = cadastro.musica.id;
-
-      uploaded++;
-
-    } catch (error) {
-      console.error("Erro ao enviar para a nuvem:", error);
-      cloudErrors++;
-    }
-
-    // Salva também no próprio dispositivo
-    try {
-      await saveSong(song);
-      imported++;
-    } catch (error) {
-      console.error("Erro ao salvar localmente:", error);
-      showToast("Não foi possível guardar uma música.");
-    }
-  }
-
-  await refreshSongs();
-
-  if (cloudErrors === 0) {
-    showToast(`${uploaded} música(s) enviada(s) para a nuvem!`);
-  } else {
-    showToast(
-      `${imported} salva(s) no aparelho. ${uploaded} enviada(s) à nuvem.`
-    );
-  }
+  console.log("Detalhe do erro:", ultimoErroNuvem);
 }
 
 async function refreshSongs() {
