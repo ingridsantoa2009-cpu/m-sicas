@@ -6,7 +6,7 @@ const STORE = "musicas";
 // CONEXÃO COM SUPABASE
 // =====================================
 
-const SUPABASE_URL = "https://rzoxuftpnwtnroyiixrm.supabase.co/rest/v1/";
+const SUPABASE_URL = "https://rzoxuftpnwtnroyiixrm.supabase.co";
 const SUPABASE_KEY = "sb_publishable_lc0o72V2xAEvNKhcO84QKw_EKoU7x7U";
 
 const PLAYER_ACCESS_CODE = "ingridvitoriaalvesdossantos";
