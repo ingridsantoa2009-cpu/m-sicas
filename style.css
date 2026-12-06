@@ -745,3 +745,147 @@ h2 {
     padding: 11px;
   }
 }
+/* =====================================
+   BIBLIOTECA — ESTILO SPOTIFY
+===================================== */
+
+.library-track {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 42px 38px 38px;
+  align-items: center;
+  gap: 15px;
+
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 15px;
+
+  border-radius: 7px;
+  background: transparent;
+
+  transition: background 0.2s ease;
+  cursor: pointer;
+}
+
+.library-track:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+/* Capa quadrada */
+
+.library-track-cover {
+  width: 54px;
+  height: 54px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  border-radius: 4px;
+
+  background: linear-gradient(135deg, #355b60, #202020);
+  color: white;
+
+  font-size: 25px;
+  flex-shrink: 0;
+}
+
+/* Nome e artista */
+
+.library-track-info {
+  min-width: 0;
+
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.library-track-info strong {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-track-info span {
+  color: #a7a7a7;
+  font-size: 12px;
+
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Botões */
+
+.library-track button {
+  border: none;
+  outline: none;
+  box-shadow: none;
+
+  background: transparent;
+  color: #b3b3b3;
+
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.library-track button:hover {
+  color: white;
+}
+
+/* Reprodução */
+
+.library-track-play {
+  width: 36px;
+  height: 36px;
+
+  border-radius: 50% !important;
+
+  font-size: 15px;
+  opacity: 0;
+}
+
+.library-track:hover .library-track-play {
+  opacity: 1;
+}
+
+/* Favoritos e opções */
+
+.library-track-action {
+  width: 34px;
+  height: 34px;
+
+  font-size: 21px;
+}
+
+.library-track-action.liked {
+  color: var(--green);
+}
+
+/* Celulares */
+
+@media (max-width: 600px) {
+  .library-track {
+    grid-template-columns: 46px minmax(0, 1fr) 35px 30px;
+    gap: 9px;
+    padding: 9px 7px;
+  }
+
+  .library-track-cover {
+    width: 46px;
+    height: 46px;
+    font-size: 22px;
+  }
+
+  .library-track-play {
+    opacity: 1;
+  }
+
+  .library-track-action:last-child {
+    display: none;
+  }
+}
