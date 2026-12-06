@@ -142,6 +142,8 @@ async function importFiles(fileList) {
   }
 
   let imported = 0;
+  let uploaded = 0;
+  let cloudErrors = 0;
 
   for (const file of files) {
     const song = {
@@ -152,21 +154,70 @@ async function importFiles(fileList) {
       file,
       favorite: false,
       addedAt: Date.now(),
-      playlists: []
+      playlists: [],
+      remotePath: null,
+      cloudId: null
     };
 
+    // Tenta enviar a música para a nuvem
+    try {
+      const preparacao = await chamarSupabase("preparar-envio");
+
+      const uploadUrl = new URL(
+        preparacao.url,
+        SUPABASE_URL
+      ).toString();
+
+      const envio = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": file.type || "audio/mpeg",
+          "x-upsert": "false"
+        },
+        body: file
+      });
+
+      if (!envio.ok) {
+        throw new Error("Falha ao enviar o arquivo.");
+      }
+
+      const cadastro = await chamarSupabase("salvar-musica", {
+        titulo: song.title,
+        artista: song.artist,
+        caminho_arquivo: preparacao.caminho,
+        tamanho_arquivo: file.size,
+        tipo_arquivo: file.type || "audio/mpeg"
+      });
+
+      song.remotePath = preparacao.caminho;
+      song.cloudId = cadastro.musica.id;
+
+      uploaded++;
+
+    } catch (error) {
+      console.error("Erro ao enviar para a nuvem:", error);
+      cloudErrors++;
+    }
+
+    // Salva também no próprio dispositivo
     try {
       await saveSong(song);
       imported++;
     } catch (error) {
-      console.error(error);
-      showToast("Não foi possível guardar uma das músicas.");
+      console.error("Erro ao salvar localmente:", error);
+      showToast("Não foi possível guardar uma música.");
     }
   }
 
   await refreshSongs();
 
-  showToast(`${imported} música(s) adicionada(s)!`);
+  if (cloudErrors === 0) {
+    showToast(`${uploaded} música(s) enviada(s) para a nuvem!`);
+  } else {
+    showToast(
+      `${imported} salva(s) no aparelho. ${uploaded} enviada(s) à nuvem.`
+    );
+  }
 }
 
 async function refreshSongs() {
